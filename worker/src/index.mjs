@@ -176,6 +176,7 @@ function quotaMessage(blocked) {
 }
 
 async function generate(endpoint, apiKey, content) {
+  const hasImage = typeof content !== "string";
   let response;
   try {
     response = await fetch(endpoint, {
@@ -187,11 +188,12 @@ async function generate(endpoint, apiKey, content) {
       redirect: "manual",
       signal: AbortSignal.timeout(60_000),
       body: JSON.stringify({
-        model: typeof content === "string" ? "deepseek-v4-flash" : "doubao-seed-2.1-pro",
+        model: hasImage ? "doubao-seed-2.1-pro" : "deepseek-v4-flash",
         messages: [
           { role: "system", content: instructions },
           { role: "user", content },
         ],
+        reasoning_effort: hasImage ? "low" : "none",
         response_format: { type: "json_object" },
         max_completion_tokens: 3072,
       }),
