@@ -41,3 +41,18 @@ jobs:
           path: site
       - uses: actions/deploy-pages@v4
         id: deployment
+      - name: Verify published site and Worker
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+          VLA_API_URL: ${{ vars.VLA_API_URL }}
+        run: |
+          site_origin=$(node -p 'new URL(process.env.SITE_URL).origin')
+          browser_id=$(node -p 'crypto.randomUUID()')
+          curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 12 "$SITE_URL" > /dev/null
+          curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 12 \
+            -H "Origin: $site_origin" -H "X-VLA-Browser: $browser_id" \
+            "${VLA_API_URL%/}/quota" | node -e '
+              const quota = JSON.parse(require("node:fs").readFileSync(0, "utf8")).quota;
+              if (!Number.isSafeInteger(quota?.remaining)) throw new Error("Invalid quota response");
+              console.log("Worker quota endpoint verified");
+            '
