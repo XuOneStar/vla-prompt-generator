@@ -27,10 +27,10 @@
       <form class="panel" id="generator">
         <div class="panel-title">
           <h2>任务输入</h2>
-          <button type="button" id="example" class="quiet">填入示例</button>
+          <button type="button" id="example" class="quiet">载入图文示例</button>
         </div>
         <label for="description">操作描述</label>
-        <textarea id="description" maxlength="2000" rows="6" required placeholder="例如：把白盘旁边的红杯子放到托盘里，移动时保持杯子直立。"></textarea>
+        <textarea id="description" maxlength="2000" rows="6" required placeholder="例如：把白碟旁边那瓶拿起来，放进灰托盘，挪的时候别让瓶子歪了。"></textarea>
 
         <label for="image">场景图片 <span class="muted">选填</span></label>
         <div class="upload">
@@ -38,6 +38,7 @@
           <p id="image-help" class="muted">JPEG 或 PNG，最大 2 MB。</p>
           <div class="preview" id="preview" hidden>
             <img id="thumbnail" alt="已选场景图片">
+            <p id="example-hint" class="muted" hidden>试着移除图片后再生成。对比同一句话能否补出区分三个瓶子的外观线索。</p>
             <button type="button" id="remove-image" class="quiet">移除图片</button>
           </div>
         </div>

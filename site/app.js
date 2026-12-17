@@ -3,6 +3,7 @@ const description = document.querySelector("#description");
 const image = document.querySelector("#image");
 const preview = document.querySelector("#preview");
 const thumbnail = document.querySelector("#thumbnail");
+const exampleHint = document.querySelector("#example-hint");
 const clarify = document.querySelector("#clarify");
 const question = document.querySelector("#question");
 const answer = document.querySelector("#answer");
@@ -17,6 +18,8 @@ const sample = document.querySelector("#example");
 const removeImage = document.querySelector("#remove-image");
 const api = window.VLA_API_URL?.replace(/\/+$/, "");
 const variantLabels = { concise: "简洁版", standard: "标准版", detailed: "详细版" };
+const exampleScene = "assets/vla-bottle-scene.jpg";
+const exampleTask = "把白碟旁边那瓶拿起来，放进灰托盘，挪的时候别让瓶子歪了。";
 
 let browserId = crypto.randomUUID();
 try {
@@ -31,6 +34,7 @@ try {
 
 const accessHeaders = { "X-VLA-Browser": browserId };
 let imageUrl;
+let exampleSelected = false;
 let conversation = [];
 let pending = false;
 let exhausted = false;
@@ -129,8 +133,10 @@ function validateImage(file) {
   return "";
 }
 
-function updateImage() {
+function updateImage(useExample = false) {
   if (imageUrl) URL.revokeObjectURL(imageUrl);
+  imageUrl = undefined;
+  exampleSelected = useExample;
   const file = image.files[0];
   const problem = validateImage(file);
   resetTask();
@@ -138,26 +144,32 @@ function updateImage() {
     image.value = "";
     showError(problem);
   }
-  preview.hidden = !image.files.length;
-  if (preview.hidden) {
+  preview.hidden = !useExample && !image.files.length;
+  preview.classList.toggle("example-preview", useExample);
+  exampleHint.hidden = !useExample;
+  if (useExample) {
+    thumbnail.alt = "桌面上有三个瓶子和一个空灰托盘。白碟旁是黄盖、绿条纹标签的绿色瓶子。";
+    thumbnail.src = exampleScene;
+  } else if (preview.hidden) {
     thumbnail.removeAttribute("src");
-    imageUrl = undefined;
-    return;
+  } else {
+    thumbnail.alt = "已选场景图片";
+    imageUrl = URL.createObjectURL(file);
+    thumbnail.src = imageUrl;
   }
-  imageUrl = URL.createObjectURL(file);
-  thumbnail.src = imageUrl;
 }
 
 description.addEventListener("input", resetTask);
-image.addEventListener("change", updateImage);
+image.addEventListener("change", () => updateImage());
 removeImage.addEventListener("click", () => {
   image.value = "";
   updateImage();
   image.focus();
 });
 sample.addEventListener("click", () => {
-  description.value = "把白盘旁边的红杯子放到托盘里，移动时保持杯子直立。";
-  resetTask();
+  description.value = exampleTask;
+  image.value = "";
+  updateImage(true);
   description.focus();
 });
 form.addEventListener("submit", async (event) => {
@@ -192,6 +204,11 @@ form.addEventListener("submit", async (event) => {
 
   let focusAnswer = false;
   try {
+    if (exampleSelected) {
+      const scene = await fetch(exampleScene);
+      if (!scene.ok) throw new Error("示例图片加载失败，请稍后再试。");
+      body.set("image", await scene.blob(), "vla-bottle-scene.jpg");
+    }
     const response = await fetch(`${api}/generate`, { method: "POST", headers: accessHeaders, body });
     const result = await response.json();
     if (result.quota) {
