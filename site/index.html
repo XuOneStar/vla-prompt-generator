@@ -35,7 +35,7 @@
         <label for="image">场景图片 <span class="muted">选填</span></label>
         <div class="upload">
           <input type="file" id="image" accept="image/jpeg,image/png" aria-describedby="image-help">
-          <p id="image-help" class="muted">JPEG 或 PNG，最大 2 MB。生成时会发送至火山网关。</p>
+          <p id="image-help" class="muted">JPEG 或 PNG，最大 2 MB。</p>
           <div class="preview" id="preview" hidden>
             <img id="thumbnail" alt="已选场景图片">
             <button type="button" id="remove-image" class="quiet">移除图片</button>
@@ -56,14 +56,21 @@
       <section class="panel result" aria-labelledby="result-title">
         <div class="panel-title">
           <h2 id="result-title">英文 Prompt</h2>
-          <button type="button" id="copy" class="quiet" disabled>复制</button>
         </div>
-        <div class="output">
-          <p id="output" class="placeholder" aria-live="polite">生成的英文指令会显示在这里。</p>
-        </div>
+        <p id="output" class="output" role="status">生成的英文指令会显示在这里。</p>
+        <div id="variants" class="variants" hidden></div>
         <p id="copy-state" class="muted" aria-live="polite"></p>
       </section>
     </div>
   </main>
+  <template id="variant-template">
+    <article class="variant">
+      <div class="variant-head">
+        <h3></h3>
+        <button type="button" class="quiet">复制</button>
+      </div>
+      <p lang="en"></p>
+    </article>
+  </template>
 </body>
 </html>

@@ -5,7 +5,7 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_BYTES = MAX_IMAGE_BYTES + 32 * 1024;
 const MAX_DESCRIPTION = 2000;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const statuses = new Set(["ready", "clarify", "unsupported"]);
+const variantLevels = ["concise", "standard", "detailed"];
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -192,7 +192,7 @@ async function generate(endpoint, apiKey, content) {
           { role: "system", content: instructions },
           { role: "user", content },
         ],
-        max_completion_tokens: 1024,
+        max_completion_tokens: 1536,
       }),
     });
   } catch (error) {
@@ -209,11 +209,45 @@ async function generate(endpoint, apiKey, content) {
     if (choice.finish_reason === "length") throw new Error("Truncated");
     const content = choice.message.content.trim();
     const result = JSON.parse(content.replace(/^```(?:json)?\s*([\s\S]+?)\s*```$/i, "$1"));
-    if (!statuses.has(result.status) || typeof result.text !== "string" || !result.text.trim()) {
-      throw new Error("Invalid output");
-    }
-    return { status: result.status, text: result.text.trim() };
+    return validateOutput(result);
   } catch {
     throw new RequestError(502, "模型没有返回有效的提示词或追问，请稍后再试。");
   }
+}
+
+function validateOutput(result) {
+  if (!result || typeof result !== "object") throw new Error("Invalid output");
+  if (result.status === "ready") {
+    if (!Array.isArray(result.variants)) throw new Error("Missing variants");
+    const byLevel = new Map();
+    for (const variant of result.variants) {
+      if (!variantLevels.includes(variant?.level) || typeof variant.text !== "string") continue;
+      const text = variant.text.trim();
+      if (text && !byLevel.has(variant.level)) byLevel.set(variant.level, text);
+    }
+    const standard = byLevel.get("standard");
+    if (!standard) throw new Error("Missing standard prompt");
+
+    const seen = new Set([normalizePrompt(standard)]);
+    for (const level of ["concise", "detailed"]) {
+      const text = byLevel.get(level);
+      if (!text) continue;
+      const key = normalizePrompt(text);
+      if (seen.has(key)) byLevel.delete(level);
+      seen.add(key);
+    }
+    const variants = variantLevels.filter((level) => byLevel.has(level))
+      .map((level) => ({ level, text: byLevel.get(level) }));
+    // Keep the standard prompt available to pages still using the previous response format.
+    return { status: "ready", text: standard, variants };
+  }
+  if ((result.status === "clarify" || result.status === "unsupported") &&
+      typeof result.text === "string" && result.text.trim()) {
+    return { status: result.status, text: result.text.trim() };
+  }
+  throw new Error("Invalid output");
+}
+
+function normalizePrompt(text) {
+  return text.toLowerCase().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
 }

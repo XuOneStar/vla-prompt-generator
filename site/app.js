@@ -9,12 +9,14 @@ const answer = document.querySelector("#answer");
 const submit = document.querySelector("#submit");
 const quotaLabel = document.querySelector("#quota");
 const output = document.querySelector("#output");
+const variants = document.querySelector("#variants");
+const variantTemplate = document.querySelector("#variant-template");
 const errorLabel = document.querySelector("#error");
-const copy = document.querySelector("#copy");
 const copyState = document.querySelector("#copy-state");
 const sample = document.querySelector("#example");
 const removeImage = document.querySelector("#remove-image");
 const api = window.VLA_API_URL?.replace(/\/+$/, "");
+const variantLabels = { concise: "简洁版", standard: "标准版", detailed: "详细版" };
 
 let browserId = crypto.randomUUID();
 try {
@@ -76,11 +78,38 @@ async function readQuota() {
   }
 }
 
-function setOutput(text, ready = false) {
+function setOutput(text) {
   output.textContent = text;
-  output.classList.toggle("placeholder", !ready);
-  copy.disabled = !ready;
+  output.hidden = false;
+  variants.hidden = true;
+  variants.replaceChildren();
   copyState.textContent = "";
+}
+
+function showVariants(result) {
+  const choices = result.variants ?? [{ level: "standard", text: result.text }];
+  const cards = choices.map(({ level, text }) => {
+    const card = variantTemplate.content.firstElementChild.cloneNode(true);
+    const label = variantLabels[level];
+    card.classList.toggle("recommended", level === "standard");
+    card.querySelector("h3").textContent = level === "standard" ? "标准版（推荐）" : label;
+    card.querySelector("p").textContent = text;
+    const copy = card.querySelector("button");
+    copy.setAttribute("aria-label", `复制${label}`);
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        copyState.textContent = `已复制${label}`;
+      } catch {
+        copyState.textContent = "复制失败，可选中指令手动复制。";
+      }
+    });
+    return card;
+  });
+  output.hidden = true;
+  variants.replaceChildren(...cards);
+  variants.hidden = false;
+  copyState.textContent = `已生成 ${cards.length} 个版本。`;
 }
 
 function resetTask() {
@@ -131,15 +160,6 @@ sample.addEventListener("click", () => {
   resetTask();
   description.focus();
 });
-copy.addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(output.textContent);
-    copyState.textContent = "已复制";
-  } catch {
-    copyState.textContent = "复制失败，可选中指令手动复制。";
-  }
-});
-
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (pending || exhausted || !api) return;
@@ -191,8 +211,10 @@ form.addEventListener("submit", async (event) => {
       question.textContent = result.text;
       setOutput("补充任务信息后继续生成。");
       focusAnswer = true;
+    } else if (result.status === "ready") {
+      showVariants(result);
     } else {
-      setOutput(result.text, result.status === "ready");
+      setOutput(result.text);
     }
   } catch (error) {
     showError(error instanceof TypeError ? "无法连接生成服务，请检查网络后重试。" : error.message);
