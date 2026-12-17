@@ -228,6 +228,10 @@ function validateOutput(result) {
     const standard = byLevel.get("standard");
     if (!standard) throw new Error("Missing standard prompt");
 
+    const concise = byLevel.get("concise");
+    if (concise && concise.split(/\s+/).length >= standard.split(/\s+/).length) {
+      byLevel.delete("concise");
+    }
     const seen = new Set([normalizePrompt(standard)]);
     for (const level of ["concise", "detailed"]) {
       const text = byLevel.get(level);
