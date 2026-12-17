@@ -192,7 +192,8 @@ async function generate(endpoint, apiKey, content) {
           { role: "system", content: instructions },
           { role: "user", content },
         ],
-        max_completion_tokens: 1536,
+        response_format: { type: "json_object" },
+        max_completion_tokens: 3072,
       }),
     });
   } catch (error) {
@@ -203,14 +204,18 @@ async function generate(endpoint, apiKey, content) {
   if (response.status === 429) throw new RequestError(503, "火山网关暂时限流，请稍后再试。");
   if (!response.ok) throw new RequestError(502, `火山网关返回 HTTP ${response.status}。`);
 
+  let finishReason;
   try {
     const data = await response.json();
     const choice = data.choices[0];
-    if (choice.finish_reason === "length") throw new Error("Truncated");
+    finishReason = choice.finish_reason;
     const content = choice.message.content.trim();
     const result = JSON.parse(content.replace(/^```(?:json)?\s*([\s\S]+?)\s*```$/i, "$1"));
     return validateOutput(result);
   } catch {
+    if (finishReason === "length") {
+      throw new RequestError(502, "模型输出达到长度上限，请缩短操作描述后再试。");
+    }
     throw new RequestError(502, "模型没有返回有效的提示词或追问，请稍后再试。");
   }
 }
