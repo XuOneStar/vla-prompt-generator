@@ -1,0 +1,208 @@
+const form = document.querySelector("#generator");
+const description = document.querySelector("#description");
+const image = document.querySelector("#image");
+const preview = document.querySelector("#preview");
+const thumbnail = document.querySelector("#thumbnail");
+const clarify = document.querySelector("#clarify");
+const question = document.querySelector("#question");
+const answer = document.querySelector("#answer");
+const submit = document.querySelector("#submit");
+const quotaLabel = document.querySelector("#quota");
+const output = document.querySelector("#output");
+const errorLabel = document.querySelector("#error");
+const copy = document.querySelector("#copy");
+const copyState = document.querySelector("#copy-state");
+const sample = document.querySelector("#example");
+const removeImage = document.querySelector("#remove-image");
+const api = window.VLA_API_URL?.replace(/\/+$/, "");
+
+let browserId = crypto.randomUUID();
+try {
+  const previous = localStorage.getItem("vla-browser-id");
+  if (/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(previous)) {
+    browserId = previous;
+  }
+  localStorage.setItem("vla-browser-id", browserId);
+} catch {
+  // Visitors who block storage still get an ID for the current page.
+}
+
+const accessHeaders = { "X-VLA-Browser": browserId };
+let imageUrl;
+let conversation = [];
+let pending = false;
+let exhausted = false;
+let resetTimer;
+
+function showError(message = "") {
+  errorLabel.textContent = message;
+  errorLabel.hidden = !message;
+}
+
+function updateControls() {
+  submit.disabled = pending || exhausted || !api;
+  submit.textContent = pending ? "生成中…" : clarify.hidden ? "生成 Prompt" : "补充并生成";
+  for (const control of [description, image, answer, sample, removeImage]) {
+    control.disabled = pending;
+  }
+}
+
+function updateQuota(quota) {
+  exhausted = quota.blocked === "browser" || quota.blocked === "site";
+  quotaLabel.textContent = quota.blocked === "site"
+    ? "全站今日额度已用完 · 北京时间 00:00 重置"
+    : `此浏览器今日剩余 ${quota.remaining} 次 · 北京时间 00:00 重置`;
+  clearTimeout(resetTimer);
+  const resetDelay = Date.parse(quota.resetAt) - Date.now();
+  if (resetDelay > 0 && resetDelay <= 86_400_000) {
+    resetTimer = setTimeout(readQuota, resetDelay + 1000);
+  }
+  updateControls();
+}
+
+async function readQuota() {
+  if (!api) {
+    quotaLabel.textContent = "生成服务尚未配置。";
+    updateControls();
+    return;
+  }
+  try {
+    const response = await fetch(`${api}/quota`, { headers: accessHeaders });
+    if (!response.ok) throw new Error("Quota unavailable");
+    const { quota } = await response.json();
+    updateQuota(quota);
+  } catch {
+    quotaLabel.textContent = "暂时无法读取今日额度。";
+  }
+}
+
+function setOutput(text, ready = false) {
+  output.textContent = text;
+  output.classList.toggle("placeholder", !ready);
+  copy.disabled = !ready;
+  copyState.textContent = "";
+}
+
+function resetTask() {
+  conversation = [];
+  clarify.hidden = true;
+  answer.required = false;
+  answer.value = "";
+  showError();
+  setOutput("生成的英文指令会显示在这里。");
+  updateControls();
+}
+
+function validateImage(file) {
+  if (file && (!["image/jpeg", "image/png"].includes(file.type) || file.size > 2 * 1024 * 1024)) {
+    return "请选择一张不超过 2 MB 的 JPEG 或 PNG 图片。";
+  }
+  return "";
+}
+
+function updateImage() {
+  if (imageUrl) URL.revokeObjectURL(imageUrl);
+  const file = image.files[0];
+  const problem = validateImage(file);
+  resetTask();
+  if (problem) {
+    image.value = "";
+    showError(problem);
+  }
+  preview.hidden = !image.files.length;
+  if (preview.hidden) {
+    thumbnail.removeAttribute("src");
+    imageUrl = undefined;
+    return;
+  }
+  imageUrl = URL.createObjectURL(file);
+  thumbnail.src = imageUrl;
+}
+
+description.addEventListener("input", resetTask);
+image.addEventListener("change", updateImage);
+removeImage.addEventListener("click", () => {
+  image.value = "";
+  updateImage();
+  image.focus();
+});
+sample.addEventListener("click", () => {
+  description.value = "把白盘旁边的红杯子放到托盘里，移动时保持杯子直立。";
+  resetTask();
+  description.focus();
+});
+copy.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(output.textContent);
+    copyState.textContent = "已复制";
+  } catch {
+    copyState.textContent = "复制失败，可选中指令手动复制。";
+  }
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (pending || exhausted || !api) return;
+  showError();
+
+  const original = description.value.trim();
+  const clarification = clarify.hidden ? "" : answer.value.trim();
+  if (!original || (!clarify.hidden && !clarification)) {
+    showError(!original ? "请填写操作描述。" : "请填写补充信息。");
+    (!original ? description : answer).focus();
+    return;
+  }
+
+  const turns = clarification
+    ? [...conversation, `追问：${question.textContent}\n用户补充：${clarification}`]
+    : conversation;
+  const task = [original, ...turns].join("\n\n");
+  if (task.length > 2000) {
+    showError("描述和补充合计最多 2000 字符，请缩短或合并到操作描述。");
+    return;
+  }
+
+  const body = new FormData();
+  body.set("description", task);
+  const file = image.files[0];
+  if (file) body.set("image", file);
+  pending = true;
+  updateControls();
+  setOutput("正在生成英文指令…");
+
+  let focusAnswer = false;
+  try {
+    const response = await fetch(`${api}/generate`, { method: "POST", headers: accessHeaders, body });
+    const result = await response.json();
+    if (result.quota) {
+      const quota = result.quota;
+      if (quota.remaining === 0 && !quota.blocked) quota.blocked = "browser";
+      updateQuota(quota);
+      if (!quota.blocked) void readQuota();
+    }
+    if (!response.ok) throw new Error(result.error || "生成失败，请稍后再试。");
+
+    conversation = turns;
+    const needsAnswer = result.status === "clarify";
+    clarify.hidden = !needsAnswer;
+    answer.required = needsAnswer;
+    answer.value = "";
+    if (needsAnswer) {
+      question.textContent = result.text;
+      setOutput("补充任务信息后继续生成。");
+      focusAnswer = true;
+    } else {
+      setOutput(result.text, result.status === "ready");
+    }
+  } catch (error) {
+    showError(error instanceof TypeError ? "无法连接生成服务，请检查网络后重试。" : error.message);
+    setOutput("本次未生成指令。");
+  } finally {
+    pending = false;
+    updateControls();
+    if (focusAnswer) answer.focus();
+  }
+});
+
+updateControls();
+void readQuota();

@@ -1,0 +1,219 @@
+import { instructions } from "./prompt.mjs";
+export { Quota } from "./quota.mjs";
+
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_BODY_BYTES = MAX_IMAGE_BYTES + 32 * 1024;
+const MAX_DESCRIPTION = 2000;
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const statuses = new Set(["ready", "clarify", "unsupported"]);
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function respond(origin, body, status = 200) {
+  const headers = {
+    "Access-Control-Allow-Origin": origin,
+    "Cache-Control": "no-store",
+    Vary: "Origin",
+  };
+  return Response.json(body, { status, headers });
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin");
+    if (!origin || origin !== env.ALLOWED_ORIGIN) {
+      return new Response("Forbidden", { status: 403 });
+    }
+
+    const path = new URL(request.url).pathname;
+    if (path !== "/generate" && path !== "/quota") {
+      return respond(origin, { error: "接口不存在。" }, 404);
+    }
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": origin,
+          "Access-Control-Allow-Methods": "GET, POST",
+          "Access-Control-Allow-Headers": "Content-Type, X-VLA-Browser",
+          "Access-Control-Max-Age": "600",
+          Vary: "Origin",
+        },
+      });
+    }
+    const reserve = path === "/generate";
+    if (request.method !== (reserve ? "POST" : "GET")) {
+      return respond(origin, { error: "请求方法不正确。" }, 405);
+    }
+
+    let quota;
+    try {
+      const browser = request.headers.get("X-VLA-Browser");
+      if (!browser || !UUID.test(browser)) throw new RequestError(400, "浏览器标识无效，请刷新页面。");
+
+      // Validate everything possible before reserving the upstream call.
+      const endpoint = reserve ? gatewayEndpoint(env) : null;
+      const content = reserve ? await readContent(request) : null;
+      const network = reserve ? await networkKey(request, env) : "";
+      quota = await checkQuota(env, browser.toLowerCase(), network, reserve);
+
+      if (!reserve) return respond(origin, { quota });
+      if (quota.blocked) {
+        return respond(origin, { error: quotaMessage(quota.blocked), quota }, 429);
+      }
+      const result = await generate(endpoint, env.VOLC_GATEWAY_API_KEY, content);
+      return respond(origin, { ...result, quota });
+    } catch (error) {
+      const status = error instanceof RequestError ? error.status : 500;
+      const message = error instanceof RequestError ? error.message : "服务暂时不可用，请稍后再试。";
+      return respond(origin, { error: message, quota }, status);
+    }
+  },
+};
+
+function gatewayEndpoint(env) {
+  try {
+    const url = new URL(env.VOLC_GATEWAY_BASE_URL);
+    if (
+      url.protocol === "https:" &&
+      url.pathname.replace(/\/+$/, "").endsWith("/v1") &&
+      !url.username && !url.password && !url.search && !url.hash &&
+      env.VOLC_GATEWAY_API_KEY?.trim() && env.QUOTA_IP_SECRET
+    ) {
+      url.pathname = url.pathname.replace(/\/+$/, "") + "/chat/completions";
+      return url;
+    }
+  } catch {
+    // An unset or invalid URL is a server configuration error.
+  }
+  throw new RequestError(503, "网关尚未配置，请联系站点维护者。");
+}
+
+async function readContent(request) {
+  const type = request.headers.get("Content-Type") ?? "";
+  if (!type.toLowerCase().startsWith("multipart/form-data;") || !request.body) {
+    throw new RequestError(415, "请通过网页提交文字和可选图片。");
+  }
+  if (Number(request.headers.get("Content-Length")) > MAX_BODY_BYTES) {
+    throw new RequestError(413, "请求过大，图片最大为 2 MB。");
+  }
+
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      throw new RequestError(413, "请求过大，图片最大为 2 MB。");
+    }
+    chunks.push(value);
+  }
+
+  let form;
+  try {
+    form = await new Response(new Blob(chunks), { headers: { "Content-Type": type } }).formData();
+  } catch {
+    throw new RequestError(400, "无法读取上传内容。");
+  }
+  const description = form.get("description");
+  if (typeof description !== "string" || !description.trim() || description.length > MAX_DESCRIPTION) {
+    throw new RequestError(400, "请输入 1–2000 字符的任务描述。");
+  }
+  const image = form.get("image");
+  if (image === null) return description.trim();
+  if (!(image instanceof File) || image.size > MAX_IMAGE_BYTES || !image.size) {
+    throw new RequestError(400, "请选择一张不超过 2 MB 的 JPEG 或 PNG 图片。");
+  }
+
+  const bytes = new Uint8Array(await image.arrayBuffer());
+  const pngHeader = [137, 80, 78, 71, 13, 10, 26, 10];
+  const mime = pngHeader.every((byte, index) => byte === bytes[index]) ? "image/png"
+    : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 ? "image/jpeg" : null;
+  if (!mime) throw new RequestError(400, "图片内容必须是 JPEG 或 PNG。");
+
+  return [
+    { type: "text", text: description.trim() },
+    { type: "image_url", image_url: { url: `data:${mime};base64,${bytes.toBase64()}` } },
+  ];
+}
+
+async function networkKey(request, env) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw", encoder.encode(env.QUOTA_IP_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const address = request.headers.get("CF-Connecting-IP") ?? "local";
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(address));
+  return new Uint8Array(signature).toBase64();
+}
+
+async function checkQuota(env, browser, network, reserve) {
+  const limits = [env.BROWSER_DAILY_LIMIT, env.SITE_DAILY_LIMIT].map(Number);
+  if (limits.some((limit) => !Number.isSafeInteger(limit) || limit < 1)) {
+    throw new RequestError(503, "站点额度尚未配置，请联系站点维护者。");
+  }
+  const counter = env.QUOTA.get(env.QUOTA.idFromName("public-vla-quota"));
+  const result = await counter.fetch("https://quota.internal/", {
+    method: "POST",
+    body: JSON.stringify({ browser, network, reserve }),
+  });
+  if (!result.ok) throw new RequestError(503, "额度服务暂时不可用，请稍后再试。");
+  return result.json();
+}
+
+function quotaMessage(blocked) {
+  if (blocked === "site") return "全站今日额度已用完，北京时间 00:00 重置。";
+  if (blocked === "browser") return "此浏览器今日额度已用完，北京时间 00:00 重置。";
+  return "当前网络提交过于频繁，请稍后再试。";
+}
+
+async function generate(endpoint, apiKey, content) {
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify({
+        model: typeof content === "string" ? "deepseek-v4-flash" : "doubao-seed-2.1-pro",
+        messages: [
+          { role: "system", content: instructions },
+          { role: "user", content },
+        ],
+        max_completion_tokens: 1024,
+      }),
+    });
+  } catch (error) {
+    if (error.name === "TimeoutError") throw new RequestError(504, "网关响应超时，请稍后再试。");
+    throw new RequestError(502, "无法连接火山网关，请稍后再试。");
+  }
+
+  if (response.status === 429) throw new RequestError(503, "火山网关暂时限流，请稍后再试。");
+  if (!response.ok) throw new RequestError(502, `火山网关返回 HTTP ${response.status}。`);
+
+  try {
+    const data = await response.json();
+    const choice = data.choices[0];
+    if (choice.finish_reason === "length") throw new Error("Truncated");
+    const content = choice.message.content.trim();
+    const result = JSON.parse(content.replace(/^```(?:json)?\s*([\s\S]+?)\s*```$/i, "$1"));
+    if (!statuses.has(result.status) || typeof result.text !== "string" || !result.text.trim()) {
+      throw new Error("Invalid output");
+    }
+    return { status: result.status, text: result.text.trim() };
+  } catch {
+    throw new RequestError(502, "模型没有返回有效的提示词或追问，请稍后再试。");
+  }
+}

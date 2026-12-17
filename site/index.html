@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="将中文机器人操作描述和场景图片转换为规范的英文 VLA Prompt。">
+  <title>VLA Prompt 生成器</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell brand">
+      <span class="symbol" aria-hidden="true">⌘</span>
+      <span>VLA Prompt 生成器</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="intro">
+      <h1>生成 VLA Prompt</h1>
+      <p>输入中文操作意图，可附一张场景图，生成规范的英文机器人任务指令。</p>
+    </div>
+
+    <div class="workspace">
+      <form class="panel" id="generator">
+        <div class="panel-title">
+          <h2>任务输入</h2>
+          <button type="button" id="example" class="quiet">填入示例</button>
+        </div>
+        <label for="description">操作描述</label>
+        <textarea id="description" maxlength="2000" rows="6" required placeholder="例如：把白盘旁边的红杯子放到托盘里，移动时保持杯子直立。"></textarea>
+
+        <label for="image">场景图片 <span class="muted">选填</span></label>
+        <div class="upload">
+          <input type="file" id="image" accept="image/jpeg,image/png" aria-describedby="image-help">
+          <p id="image-help" class="muted">JPEG 或 PNG，最大 2 MB。生成时会发送至火山网关。</p>
+          <div class="preview" id="preview" hidden>
+            <img id="thumbnail" alt="已选场景图片">
+            <button type="button" id="remove-image" class="quiet">移除图片</button>
+          </div>
+        </div>
+
+        <div class="clarify" id="clarify" hidden>
+          <label for="answer">补充信息</label>
+          <p id="question"></p>
+          <input type="text" id="answer" maxlength="2000" placeholder="请输入补充信息">
+        </div>
+
+        <button class="primary" id="submit" type="submit">生成 Prompt</button>
+        <p class="muted quota" id="quota" aria-live="polite">正在读取今日额度…</p>
+        <p class="error" id="error" role="alert" hidden></p>
+      </form>
+
+      <section class="panel result" aria-labelledby="result-title">
+        <div class="panel-title">
+          <h2 id="result-title">英文 Prompt</h2>
+          <button type="button" id="copy" class="quiet" disabled>复制</button>
+        </div>
+        <div class="output">
+          <p id="output" class="placeholder" aria-live="polite">生成的英文指令会显示在这里。</p>
+        </div>
+        <p id="copy-state" class="muted" aria-live="polite"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

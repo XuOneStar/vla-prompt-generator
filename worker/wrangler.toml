@@ -1,0 +1,16 @@
+name = "vla-prompt-api"
+main = "src/index.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGIN = "http://localhost:8000"
+BROWSER_DAILY_LIMIT = "100"
+SITE_DAILY_LIMIT = "1000"
+
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "Quota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Quota"]
