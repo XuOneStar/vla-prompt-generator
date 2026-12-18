@@ -1,4 +1,5 @@
 import { instructions } from "./prompt.mjs";
+import bottleScene from "./private/vla-bottle-scene.jpg";
 export { Quota } from "./quota.mjs";
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -127,8 +128,16 @@ async function readContent(request) {
   if (typeof description !== "string" || !description.trim() || description.length > MAX_DESCRIPTION) {
     throw new RequestError(400, "请输入 1–2000 字符的任务描述。");
   }
+  const text = description.trim();
+  const example = form.get("example");
   const image = form.get("image");
-  if (image === null) return description.trim();
+  if (example !== null) {
+    if (example !== "bottle-scene" || image !== null) {
+      throw new RequestError(400, "请选择一个有效的云端示例或一张自己的图片。");
+    }
+    return imageContent(text, new Uint8Array(bottleScene), "image/jpeg");
+  }
+  if (image === null) return text;
   if (!(image instanceof File) || image.size > MAX_IMAGE_BYTES || !image.size) {
     throw new RequestError(400, "请选择一张不超过 2 MB 的 JPEG 或 PNG 图片。");
   }
@@ -139,8 +148,12 @@ async function readContent(request) {
     : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 ? "image/jpeg" : null;
   if (!mime) throw new RequestError(400, "图片内容必须是 JPEG 或 PNG。");
 
+  return imageContent(text, bytes, mime);
+}
+
+function imageContent(text, bytes, mime) {
   return [
-    { type: "text", text: description.trim() },
+    { type: "text", text },
     { type: "image_url", image_url: { url: `data:${mime};base64,${bytes.toBase64()}` } },
   ];
 }

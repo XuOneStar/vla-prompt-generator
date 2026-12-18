@@ -18,7 +18,6 @@ const sample = document.querySelector("#example");
 const removeImage = document.querySelector("#remove-image");
 const api = window.VLA_API_URL?.replace(/\/+$/, "");
 const variantLabels = { concise: "简洁版", standard: "标准版", detailed: "详细版" };
-const exampleScene = "assets/vla-bottle-scene.jpg";
 const exampleTask = "把白碟旁边那瓶拿起来，放进灰托盘，挪的时候别让瓶子歪了。";
 
 let browserId = crypto.randomUUID();
@@ -145,15 +144,11 @@ function updateImage(useExample = false) {
     showError(problem);
   }
   preview.hidden = !useExample && !image.files.length;
-  preview.classList.toggle("example-preview", useExample);
   exampleHint.hidden = !useExample;
-  if (useExample) {
-    thumbnail.alt = "桌面上有三个瓶子和一个空灰托盘。白碟旁是黄盖、绿条纹标签的绿色瓶子。";
-    thumbnail.src = exampleScene;
-  } else if (preview.hidden) {
+  thumbnail.hidden = useExample;
+  if (useExample || preview.hidden) {
     thumbnail.removeAttribute("src");
   } else {
-    thumbnail.alt = "已选场景图片";
     imageUrl = URL.createObjectURL(file);
     thumbnail.src = imageUrl;
   }
@@ -197,18 +192,14 @@ form.addEventListener("submit", async (event) => {
   const body = new FormData();
   body.set("description", task);
   const file = image.files[0];
-  if (file) body.set("image", file);
+  if (exampleSelected) body.set("example", "bottle-scene");
+  else if (file) body.set("image", file);
   pending = true;
   updateControls();
   setOutput("正在生成英文指令…");
 
   let focusAnswer = false;
   try {
-    if (exampleSelected) {
-      const scene = await fetch(exampleScene);
-      if (!scene.ok) throw new Error("示例图片加载失败，请稍后再试。");
-      body.set("image", await scene.blob(), "vla-bottle-scene.jpg");
-    }
     const response = await fetch(`${api}/generate`, { method: "POST", headers: accessHeaders, body });
     const result = await response.json();
     if (result.quota) {
