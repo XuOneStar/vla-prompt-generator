@@ -6,7 +6,7 @@
 
 ## 云端示例图
 
-本地启动或部署 Worker 前，将用于演示的 JPEG 放在 `worker/src/private/vla-bottle-scene.jpg`，然后部署 Worker。该目录由 Git 忽略，示例图随 Worker 的私有代码包上传。网页只提交操作描述和 `bottle-scene` 标识，Worker 将图像数据直接提交至火山 AI 网关。访客可以看到生成的文字，因此应使用允许交给网关处理且允许通过文字展示场景特征的演示素材。
+本地启动或部署 Worker 前，将用于演示的 JPEG 放在 `worker/src/private/vla-bottle-scene.jpg`，然后部署 Worker。该目录由 Git 忽略。网页从 Worker 的 `/examples/bottle-scene.jpg` 下载图片用于展示，生成时只提交操作描述和 `bottle-scene` 标识。Worker 读取同一份图片并直接发给火山 AI 网关。请使用允许公开展示和交给网关处理的示例素材。
 
 ## 本地联调
 

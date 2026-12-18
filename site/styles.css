@@ -57,7 +57,9 @@ textarea::placeholder, input::placeholder { color: #617470; }
 .upload p { margin: .45rem 0 0; }
 .preview { margin-top: .75rem; display: flex; gap: .8rem; align-items: flex-start; }
 .preview img { max-height: 7rem; max-width: 70%; object-fit: contain; border-radius: .35rem; }
-#example-hint { flex: 1; }
+.cloud-preview { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; }
+.cloud-preview img { grid-column: 1 / -1; width: 100%; max-width: none; max-height: none; }
+.cloud-preview p { margin: 0; }
 .preview .quiet { flex-shrink: 0; }
 .primary {
   margin-top: 1.2rem; width: 100%; padding: .75rem; background: var(--accent);

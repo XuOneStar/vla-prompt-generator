@@ -144,11 +144,16 @@ function updateImage(useExample = false) {
     showError(problem);
   }
   preview.hidden = !useExample && !image.files.length;
+  preview.classList.toggle("cloud-preview", useExample);
   exampleHint.hidden = !useExample;
-  thumbnail.hidden = useExample;
-  if (useExample || preview.hidden) {
+  thumbnail.hidden = useExample && !api;
+  if (useExample && api) {
+    thumbnail.alt = "云端示例场景：三个瓶子、一个白碟和一个灰托盘。";
+    thumbnail.src = `${api}/examples/bottle-scene.jpg`;
+  } else if (preview.hidden || useExample) {
     thumbnail.removeAttribute("src");
   } else {
+    thumbnail.alt = "已选场景图片";
     imageUrl = URL.createObjectURL(file);
     thumbnail.src = imageUrl;
   }

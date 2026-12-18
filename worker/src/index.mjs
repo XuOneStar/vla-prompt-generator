@@ -26,12 +26,25 @@ function respond(origin, body, status = 200) {
 
 export default {
   async fetch(request, env) {
+    const path = new URL(request.url).pathname;
+    if (path === "/examples/bottle-scene.jpg") {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+      }
+      return new Response(request.method === "HEAD" ? null : bottleScene, {
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Content-Length": String(bottleScene.byteLength),
+          "Cache-Control": "public, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
     const origin = request.headers.get("Origin");
     if (!origin || origin !== env.ALLOWED_ORIGIN) {
       return new Response("Forbidden", { status: 403 });
     }
 
-    const path = new URL(request.url).pathname;
     if (path !== "/generate" && path !== "/quota") {
       return respond(origin, { error: "接口不存在。" }, 404);
     }
